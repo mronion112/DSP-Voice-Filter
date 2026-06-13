@@ -45,7 +45,14 @@ def drawWaveForm(signal: np.ndarray, samplingRate : int, startSecond : int, endS
     plt.ylabel("Amplitude")
 
 def fastFourierTransform(signal: np.ndarray, samplingRate : int, startSecond : int, endSecond : int) -> tuple[np.ndarray, np.ndarray]:
-    fft : np.ndarray = np.fft.fft(signal[startSecond : endSecond])
+    # fft : np.ndarray = np.fft.fft(signal[startSecond : endSecond])
+    segment = signal[startSecond: endSecond]
+
+    window = np.hamming(len(segment))
+
+    segment_windowed = segment * window
+
+    fft = np.fft.fft(segment_windowed)
     frequency = np.fft.fftfreq(len(signal[startSecond : endSecond]), 1/samplingRate)
 
     return fft, frequency
@@ -57,6 +64,40 @@ def signalFilter(fft: np.ndarray , frequency: np.ndarray, lowerLimit : float, up
 
     return fft
 
+def hammingWindow(x: float) -> float:
+
+    return 0.54 - 0.46 * np.cos(2 * np.pi * x)
+def signalFilterWindowMethod(fft: np.ndarray, frequency: np.ndarray, lowerLimit: float, upperLimit: float, transition: float = 500) -> np.ndarray:
+
+
+    for i in range(len(frequency)):
+
+        f: float = abs(frequency[i])
+        gain: float 
+
+        if lowerLimit <= f <= upperLimit:
+            gain = 1.0
+
+        elif f <= lowerLimit - transition or f >= upperLimit + transition:
+            gain = 0.0
+
+        elif f < lowerLimit:
+
+            x = (f - (lowerLimit - transition)) / transition  
+            x = np.clip(x, 0, 1)
+
+            gain = hammingWindow(x)
+
+        else:
+
+            x: float = (f - upperLimit) / transition  
+            x = np.clip(x, 0, 1)
+
+            gain = hammingWindow(x)
+        fft[i] *= gain
+
+    return fft
+
 def lowpassFilter(fft: np.ndarray , frequency: np.ndarray, lowerLimit : float) -> np.ndarray:
     for i in range(len(frequency)):
         if abs(frequency[i]) > lowerLimit :
@@ -64,12 +105,59 @@ def lowpassFilter(fft: np.ndarray , frequency: np.ndarray, lowerLimit : float) -
 
     return fft
 
+def lowpassFilterWindowMethod(fft: np.ndarray, frequency: np.ndarray,lowerLimit: float, transition: float = 500) -> np.ndarray:
+
+
+    for i in range(len(frequency)):
+        f: float = abs(frequency[i])
+        gain: float
+
+        if f >= lowerLimit + transition:
+            gain = 0
+
+        elif f < lowerLimit:
+            gain = 1 
+        
+        else:
+
+            x: float = (f - lowerLimit) / transition
+            x = np.clip(x, 0, 1)
+
+            gain = hammingWindow(x)
+        
+        fft[i] *= gain
+
+
+    return fft 
+
+
 def highpassFilter(fft: np.ndarray , frequency: np.ndarray, upperLimit : float) -> np.ndarray:
     for i in range(len(frequency)):
         if abs(frequency[i]) < upperLimit :
             fft[i] = 0
 
     return fft
+
+def highpassFilterWindowMethod(fft: np.ndarray, frequency: np.ndarray, upperLimit: float, transition: float = 500) -> np.ndarray:
+
+    for i in range(len(frequency)):
+
+        f: float = abs(frequency[i])
+        gain: float 
+
+        if(f <= upperLimit - transition ):
+            gain = 0
+
+        elif(f > upperLimit):
+            gain = 1
+
+        else:
+            x: float = (f - upperLimit) / transition
+            x = np.clip(x, 0, 1)
+            gain = hammingWindow(x)
+
+        fft[i] *= gain
+    return fft       
 
 # def echoEffect(coefficient: float, signal: np.ndarray) -> np.ndarray:
 #     for i in range(len(signal)):
@@ -88,13 +176,14 @@ def echoEffect(signal : np.ndarray, sr : int, delay_sec: float=0.3, decay: float
 
     return output
 
-def smothEffect(signal : np.ndarray) -> np.ndarray:
-    for i in range(len(signal)):
-        if i <= 5:
-            continue
-        signal[i] = (signal[i] +  signal[i-1] + signal[i-2] + signal[i-3] + signal[i-4] ) / 5
+def smothEffect(signal : np.ndarray, coefficien: int) -> np.ndarray:
 
-    return signal
+    output = signal.copy()
+
+    for i in range(coefficien, len(signal)):
+        output[i] = np.mean(signal[i-(coefficien-1):i+1])
+
+    return output
 
 def drawFFT(fft: np.ndarray, frequency : np.ndarray):
     plt.figure(2)
@@ -118,7 +207,7 @@ def increaseVolume(time: float, signal: np.ndarray) -> np.ndarray:
 
 def runSignal(signal : np.ndarray, samplingRate : int):
     sd.play(signal, samplingRate)
-    sd.wait
+    # sd.wait()
 
 
 if __name__ == "__main__":
@@ -126,7 +215,9 @@ if __name__ == "__main__":
     signal: np.ndarray
     samplingRate: int
 
-    signal, samplingRate = readAudioFile("Newjeans (뉴진스) - OMG Guitar cover.wav")
+    # signal, samplingRate = readAudioFile("Newjeans (뉴진스) - OMG Guitar cover.wav")
+    signal, samplingRate = readAudioFile("Noise.wav")
+
     # signal = increaseVolume(2, signal)
     
 
@@ -144,18 +235,23 @@ if __name__ == "__main__":
     fft, frequency = fastFourierTransform(signal, samplingRate, startSecond, endSecond)
     drawFFT(fft, frequency)
 
-    # fftFilter = signalFilter(fft, frequency, 0, 20000)
-    fftFilter = lowpassFilter(fft, frequency, 200000)
+    # fftFilter = signalFilter(fft, frequency, 0, 1000)
+    # fftFilter = lowpassFilter(fft, frequency, 1000)
     # fftFilter = highpassFilter(fft, frequency, 20000)
+
+    fftFilter = signalFilterWindowMethod(fft, frequency, 0, 1000, 500)
+    # fftFilter = lowpassFilterWindowMethod(fft, frequency, 1000, 500)
+    # fftFilter = highpassFilterWindowMethod(fft, frequency, 2000, 500)
+
 
     drawFFTFilter(fftFilter, frequency)
 
-    signalFilter = np.real((np.fft.ifft(fftFilter)))
+    signalF = np.real((np.fft.ifft(fftFilter)))
 
     # signalFilter = echoEffect(signalFilter, samplingRate, 0.3, 0.5)
-    signalFilter = smothEffect(signalFilter)
-    signalFilter = increaseVolume(2, signalFilter)
-    runSignal(signalFilter, samplingRate)
+    signalF = smothEffect(signalF, 10)
+    signalF = increaseVolume(2, signalF)
+    runSignal(signalF, samplingRate)
 
     plt.show()
 
